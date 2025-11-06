@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>To‑Do App</title>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#98a0b3; --accent:#7c5cff; --success:#22c55e; --danger:#ef4444; --glass: rgba(255,255,255,0.03);
+      --radius:12px; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background:linear-gradient(180deg,#071026 0%, #071630 100%); color:#e6eef8; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+      display:flex; align-items:center; justify-content:center; padding:28px;
+    }
+
+    .app{
+      width:100%; max-width:820px; background:linear-gradient(180deg,var(--card), rgba(11,18,32,0.9)); border-radius:var(--radius); padding:22px; box-shadow:0 10px 30px rgba(2,6,23,0.6);
+      border: 1px solid rgba(255,255,255,0.03);
+    }
+
+    header{display:flex; align-items:center; gap:14px}
+    .logo{width:56px;height:56px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#5ce0ff); display:flex;align-items:center;justify-content:center; color:#071026; font-weight:700;}
+    h1{margin:0;font-size:20px}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    .add{display:flex; gap:10px; margin-top:18px}
+    .add input[type=text]{flex:1;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.03); background:var(--glass); color:inherit; font-size:15px}
+    .add button{padding:10px 14px;border-radius:10px;border:none;background:var(--accent); color:#071026;font-weight:600; cursor:pointer}
+    .add button:active{transform:translateY(1px)}
+
+    .controls{display:flex; gap:8px; align-items:center; margin-top:16px; flex-wrap:wrap}
+    .chip{background:transparent;border:1px solid rgba(255,255,255,0.04); padding:8px 10px;border-radius:999px;font-size:13px;color:var(--muted);cursor:pointer}
+    .chip.active{border-color:var(--accent); color:var(--accent); box-shadow:0 6px 18px rgba(124,92,255,0.12)}
+
+    .list{margin-top:16px}
+    .task{display:flex; align-items:center; gap:12px; padding:12px; border-radius:10px; background:linear-gradient(90deg, rgba(255,255,255,0.015), transparent); border:1px solid rgba(255,255,255,0.02); margin-bottom:10px}
+    .task.dragging{opacity:0.6; transform:scale(0.995)}
+    .checkbox{width:20px;height:20px;border-radius:6px;border:2px solid rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;cursor:pointer}
+    .checkbox.checked{background:linear-gradient(90deg,var(--success),#2bd077); border:none}
+    .title{flex:1; font-size:15px; word-break:break-word}
+    .title.completed{text-decoration:line-through; color:rgba(230,238,248,0.45)}
+
+    .meta{display:flex; gap:8px; align-items:center}
+    .small{font-size:12px;color:var(--muted)}
+    .icon-btn{background:transparent;border:0;color:var(--muted);cursor:pointer;padding:8px;border-radius:8px}
+    .icon-btn:hover{background:rgba(255,255,255,0.02)}
+
+    .footer{display:flex; justify-content:space-between; align-items:center; margin-top:12px; color:var(--muted); font-size:13px}
+
+    /* simple responsive */
+    @media (max-width:520px){ .app{padding:14px}.logo{width:46px;height:46px} .add input[type=text]{font-size:14px} }
+
+    /* subtle transitions */
+    .task, .chip, .add input, .add button{transition:all 160ms cubic-bezier(.2,.9,.3,1)}
+
+    /* edit input */
+    .edit-input{width:100%;padding:8px;border-radius:8px;border:1px dashed rgba(255,255,255,0.04); background:transparent; color:inherit}
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-labelledby="app-title">
+    <header>
+      <div class="logo" aria-hidden>TD</div>
+      <div>
+        <h1 id="app-title">Simple To‑Do</h1>
+        <p class="lead">Add tasks and keep them saved locally. Press Enter to add.</p>
+      </div>
+    </header>
+
+    <div class="add" style="margin-bottom:6px">
+      <input id="newTask" type="text" placeholder="What needs doing? (e.g. Buy groceries)" aria-label="New task">
+      <button id="addBtn" title="Add task">Add</button>
+    </div>
+
+    <div class="controls" role="toolbar" aria-label="Task controls">
+      <div id="filterAll" class="chip active" data-filter="all">All</div>
+      <div id="filterActive" class="chip" data-filter="active">Active</div>
+      <div id="filterCompleted" class="chip" data-filter="completed">Completed</div>
+      <div style="flex:1"></div>
+      <button id="clearCompleted" class="chip" title="Remove completed tasks">Clear completed</button>
+    </div>
+
+    <div id="list" class="list" aria-live="polite"></div>
+
+    <div class="footer">
+      <div id="count" class="small">0 items left</div>
+    </div>
+  </div>
+
+<script>
+// Simple To-Do app with localStorage + drag-and-drop + edit
+(function(){
+  const STORAGE_KEY = 'simple_todo_tasks_v1';
+  const listEl = document.getElementById('list');
+  const newInput = document.getElementById('newTask');
+  const addBtn = document.getElementById('addBtn');
+  const countEl = document.getElementById('count');
+  const clearCompletedBtn = document.getElementById('clearCompleted');
+  const filterChips = document.querySelectorAll('.chip[data-filter]');
+
+  let tasks = load() || [];
+  let filter = 'all';
+  let dragSrcId = null;
+
+  // render
+  function render(){
+    listEl.innerHTML = '';
+    const visible = tasks.filter(t => (filter==='all') || (filter==='active' && !t.done) || (filter==='completed' && t.done));
+    visible.forEach(task => listEl.appendChild(renderTask(task)));
+    updateCount();
+    save();
+  }
+
+  function renderTask(task){
+    const el = document.createElement('div');
+    el.className = 'task';
+    el.draggable = true;
+    el.dataset.id = task.id;
+
+    // checkbox
+    const cb = document.createElement('div');
+    cb.className = 'checkbox' + (task.done? ' checked':'');
+    cb.setAttribute('role','button'); cb.setAttribute('aria-label','Toggle complete');
+    cb.addEventListener('click', ()=> toggleDone(task.id));
+
+    if(task.done){
+      cb.innerHTML = '&#10003;';
+    }
+
+    el.appendChild(cb);
+
+    // title or edit
+    const titleWrap = document.createElement('div');
+    titleWrap.style.minWidth = '0';
+    const title = document.createElement('div');
+    title.className = 'title' + (task.done? ' completed':'');
+    title.textContent = task.text;
+
+    titleWrap.appendChild(title);
+    el.appendChild(titleWrap);
+
+    // meta buttons
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+
+    // edit
+    const editBtn = document.createElement('button');
+    editBtn.className = 'icon-btn';
+    editBtn.title = 'Edit';
+    editBtn.innerHTML = '✎';
+    editBtn.addEventListener('click', ()=> startEdit(task.id, el, title));
+    meta.appendChild(editBtn);
+
+    // delete
+    const delBtn = document.createElement('button');
+    delBtn.className = 'icon-btn';
+    delBtn.title = 'Delete';
+    delBtn.innerHTML = '🗑';
+    delBtn.addEventListener('click', ()=> removeTask(task.id));
+    meta.appendChild(delBtn);
+
+    el.appendChild(meta);
+
+    // drag events
+    el.addEventListener('dragstart', (e)=>{
+      dragSrcId = task.id; e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging');
+    });
+    el.addEventListener('dragend', ()=>{ el.classList.remove('dragging'); dragSrcId = null; });
+
+    el.addEventListener('dragover', (e)=>{ e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+    el.addEventListener('drop', (e)=>{ e.preventDefault(); const tgt = e.currentTarget.dataset.id; if(dragSrcId && dragSrcId!==tgt) reorder(dragSrcId, tgt); });
+
+    // keyboard support for title (double click to edit too)
+    title.addEventListener('dblclick', ()=> startEdit(task.id, el, title));
+
+    return el;
+  }
+
+  function startEdit(id, taskEl, titleEl){
+    const task = tasks.find(t=>t.id===id); if(!task) return;
+    const input = document.createElement('input');
+    input.className = 'edit-input'; input.type='text'; input.value = task.text; input.setAttribute('aria-label','Edit task');
+    titleEl.replaceWith(input); input.focus(); input.select();
+
+    function commit(){
+      const val = input.value.trim();
+      if(val) task.text = val; else removeTask(id);
+      render();
+    }
+    function cancel(){ render(); }
+
+    input.addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ commit(); } else if(e.key==='Escape'){ cancel(); } });
+    input.addEventListener('blur', commit);
+  }
+
+  function toggleDone(id){ const t = tasks.find(x=>x.id===id); if(!t) return; t.done = !t.done; render(); }
+  function removeTask(id){ tasks = tasks.filter(t=>t.id!==id); render(); }
+
+  function reorder(srcId, tgtId){
+    const srcIdx = tasks.findIndex(t=>t.id===srcId);
+    const tgtIdx = tasks.findIndex(t=>t.id===tgtId);
+    if(srcIdx<0||tgtIdx<0) return;
+    const [item] = tasks.splice(srcIdx,1);
+    tasks.splice(tgtIdx,0,item);
+    render();
+  }
+
+  function addTask(text){
+    const trimmed = text.trim(); if(!trimmed) return;
+    tasks.push({id: id(), text: trimmed, done:false, created: Date.now()});
+    newInput.value = '';
+    render();
+  }
+
+  addBtn.addEventListener('click', ()=> addTask(newInput.value));
+  newInput.addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ addTask(newInput.value); } });
+
+  clearCompletedBtn.addEventListener('click', ()=>{ tasks = tasks.filter(t=>!t.done); render(); });
+
+  filterChips.forEach(ch => {
+    ch.addEventListener('click', ()=>{
+      filter = ch.dataset.filter; filterChips.forEach(c=>c.classList.remove('active')); ch.classList.add('active'); render();
+    });
+  });
+
+  function updateCount(){ const left = tasks.filter(t=>!t.done).length; countEl.textContent = left + (left===1? ' item left':' items left'); }
+  function save(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); }catch(e){console.warn('storage failed',e)} }
+  function load(){ try{ const raw = localStorage.getItem(STORAGE_KEY); return raw? JSON.parse(raw):[] }catch(e){return []} }
+
+  function id(){ return 't_'+Math.random().toString(36).slice(2,9); }
+
+  // initial render
+  render();
+
+  // expose for debugging (optional)
+  window.todoApp = {get tasks(){return tasks}, addTask, removeTask, render};
+})();
+</script>
+</body>
+</html>
